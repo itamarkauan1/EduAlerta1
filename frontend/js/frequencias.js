@@ -36,6 +36,7 @@ let fechamentosFrequencia = [];
 let fechamentoSelecionado = null;
 let frequenciasSelecionadas = [];
 let diaEmEdicao = null;
+let dataDiaSelecionada = null;
 let frequenciaEmEdicao = null;
 
 function mensagemFrequencia(texto, tipo = "success") {
@@ -70,9 +71,11 @@ function formatarDataFrequencia(data) {
 function criarElemento(tag, texto, classe = "") {
     const elemento = document.createElement(tag);
     elemento.textContent = String(texto ?? "");
+
     if (classe) {
         elemento.className = classe;
     }
+
     return elemento;
 }
 
@@ -105,6 +108,7 @@ function semanaValida(data) {
     }
 
     const dia = new Date(`${data}T12:00:00`);
+
     return !Number.isNaN(dia.getTime()) && dia.getDay() === 1;
 }
 
@@ -201,6 +205,7 @@ async function carregarFechamentos() {
     if (!fechamentosFrequencia.length) {
         const linha = document.createElement("tr");
         const celula = adicionarCelula(linha, "Nenhum fechamento encontrado.");
+
         celula.colSpan = 5;
         elementosFrequencia.lista.appendChild(linha);
         return;
@@ -211,12 +216,14 @@ async function carregarFechamentos() {
 
         adicionarCelula(linha, fechamento.turmaNome);
         adicionarCelula(linha, fechamento.periodoLetivoNome);
+
         adicionarCelula(
             linha,
             `${formatarDataFrequencia(fechamento.dataInicioSemana)} a ${formatarDataFrequencia(fechamento.dataFimSemana)}`
         );
 
         const celulaStatus = document.createElement("td");
+
         const classe = fechamento.status === "FECHADO"
             ? "badge text-bg-success"
             : "badge text-bg-secondary";
@@ -224,6 +231,7 @@ async function carregarFechamentos() {
         celulaStatus.appendChild(
             criarElemento("span", fechamento.status, classe)
         );
+
         linha.appendChild(celulaStatus);
 
         const acoes = document.createElement("td");
@@ -232,7 +240,9 @@ async function carregarFechamentos() {
             acoes,
             "Gerenciar",
             "btn btn-outline-primary btn-sm",
-            () => executarOperacao(() => selecionarFechamento(fechamento.id))
+            () => executarOperacao(
+                () => selecionarFechamento(fechamento.id)
+            )
         );
 
         linha.appendChild(acoes);
@@ -262,14 +272,19 @@ async function criarFechamento(evento) {
     const data = elementosFrequencia.inicioSemana.value;
 
     if (!semanaValida(data)) {
-        mensagemFrequencia("A data inicial da semana deve ser uma segunda-feira.", "warning");
+        mensagemFrequencia(
+            "A data inicial da semana deve ser uma segunda-feira.",
+            "warning"
+        );
         return;
     }
 
     await executarOperacao(async () => {
         const fechamento = await requisicaoAPI("/fechamentos-semanais", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json"
+            },
             body: JSON.stringify({
                 turmaId: Number(elementosFrequencia.turma.value),
                 periodoLetivoId: Number(elementosFrequencia.periodo.value),
@@ -278,6 +293,7 @@ async function criarFechamento(evento) {
         });
 
         elementosFrequencia.formFechamento.reset();
+
         await carregarFechamentos();
         await selecionarFechamento(fechamento.id);
     }, "Fechamento semanal criado com sucesso.");
@@ -294,6 +310,7 @@ async function selecionarFechamento(id) {
 
     cancelarEdicaoDia();
     cancelarEdicaoFrequencia();
+
     renderizarDetalhes();
 
     elementosFrequencia.detalhes.hidden = false;
@@ -310,13 +327,16 @@ function renderizarDetalhes() {
         `${fechamento.periodoLetivoNome} | ${formatarDataFrequencia(fechamento.dataInicioSemana)} a ${formatarDataFrequencia(fechamento.dataFimSemana)} | ${totalAulasSemana()} aulas registradas`;
 
     elementosFrequencia.status.textContent = fechamento.status;
+
     elementosFrequencia.status.className = editavel
         ? "badge text-bg-secondary"
         : "badge text-bg-success";
 
     elementosFrequencia.fechar.hidden = !editavel;
 
-    elementosFrequencia.formDia.hidden = !editavel;
+    elementosFrequencia.formDia.hidden =
+        !editavel || dataDiaSelecionada === null;
+
     elementosFrequencia.formFrequencia.hidden = !editavel;
 
     renderizarDias();
@@ -324,100 +344,233 @@ function renderizarDetalhes() {
     renderizarFrequencias();
 }
 
-function renderizarDias() {
-    elementosFrequencia.listaDias.replaceChildren();
 
-    const dias = [...(fechamentoSelecionado.dias || [])]
-        .sort((a, b) => a.data.localeCompare(b.data));
+function obterDataDaSemana(indice) {
+    const data = new Date(
+        `${fechamentoSelecionado.dataInicioSemana}T12:00:00`
+    );
 
-    if (!dias.length) {
-        const linha = document.createElement("tr");
-        const celula = adicionarCelula(linha, "Nenhum dia registrado.");
-        celula.colSpan = 3;
-        elementosFrequencia.listaDias.appendChild(linha);
+    data.setDate(data.getDate() + indice);
+
+    const ano = data.getFullYear();
+    const mes = String(data.getMonth() + 1).padStart(2, "0");
+    const dia = String(data.getDate()).padStart(2, "0");
+
+    return `${ano}-${mes}-${dia}`;
+}
+
+function nomeDiaDaSemana(indice) {
+    return [
+        "Segunda-feira",
+        "Terça-feira",
+        "Quarta-feira",
+        "Quinta-feira",
+        "Sexta-feira",
+        "Sábado",
+        "Domingo"
+    ][indice];
+}
+
+function selecionarDiaSemana(data, indice) {
+    if (fechamentoSelecionado.status !== "RASCUNHO") {
         return;
     }
 
-    dias.forEach(dia => {
-        const linha = document.createElement("tr");
+    dataDiaSelecionada = data;
 
-        adicionarCelula(linha, formatarDataFrequencia(dia.data));
-        adicionarCelula(linha, dia.quantidadeAulas);
+    const registro = (fechamentoSelecionado.dias || []).find(
+        dia => dia.data === data
+    );
 
-        const acoes = document.createElement("td");
+    diaEmEdicao = registro ? registro.id : null;
 
-        if (fechamentoSelecionado.status === "RASCUNHO") {
+    elementosFrequencia.dataDia.textContent =
+        `${nomeDiaDaSemana(indice)} — ${formatarDataFrequencia(data)}`;
+
+    elementosFrequencia.quantidadeAulas.value =
+        registro ? registro.quantidadeAulas : "";
+
+    elementosFrequencia.salvarDia.textContent =
+        registro ? "Atualizar aulas" : "Salvar aulas";
+
+    elementosFrequencia.formDia.hidden = false;
+    elementosFrequencia.cancelarDia.hidden = false;
+
+    renderizarDias();
+
+    elementosFrequencia.quantidadeAulas.focus();
+}
+
+function renderizarDias() {
+    elementosFrequencia.listaDias.replaceChildren();
+
+    const diasRegistrados = fechamentoSelecionado.dias || [];
+    const editavel = fechamentoSelecionado.status === "RASCUNHO";
+
+    for (let indice = 0; indice < 7; indice++) {
+        const data = obterDataDaSemana(indice);
+
+        const registro = diasRegistrados.find(
+            dia => dia.data === data
+        );
+
+        const selecionado = dataDiaSelecionada === data;
+
+        const coluna = document.createElement("div");
+        coluna.className = "col-6 col-md-4 col-lg";
+
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.disabled = !editavel;
+
+        botao.className = `btn w-100 h-100 text-start p-3 ${
+            selecionado ? "btn-primary" : "btn-outline-primary"
+        }`;
+
+        botao.setAttribute(
+            "aria-pressed",
+            String(selecionado)
+        );
+
+        const titulo = document.createElement("span");
+        titulo.className = "d-block fw-semibold";
+        titulo.textContent = nomeDiaDaSemana(indice);
+
+        const dataFormatada = document.createElement("span");
+        dataFormatada.className = `d-block small mt-1 ${
+            selecionado ? "" : "text-body-secondary"
+        }`;
+        dataFormatada.textContent = formatarDataFrequencia(data);
+
+        const situacao = document.createElement("span");
+        situacao.className = "d-block small mt-2";
+        situacao.textContent = registro
+            ? `${registro.quantidadeAulas} aula(s) cadastrada(s)`
+            : "Não preenchido";
+
+        botao.append(
+            titulo,
+            dataFormatada,
+            situacao
+        );
+
+        botao.addEventListener("click", () => {
+            selecionarDiaSemana(data, indice);
+        });
+
+        coluna.appendChild(botao);
+
+        if (registro && editavel) {
+            const areaAcao = document.createElement("div");
+            areaAcao.className = "text-end mt-2";
+
             adicionarBotao(
-                acoes,
-                "Editar",
-                "btn btn-outline-primary btn-sm me-2",
-                () => editarDia(dia)
-            );
-
-            adicionarBotao(
-                acoes,
+                areaAcao,
                 "Excluir",
                 "btn btn-outline-danger btn-sm",
-                () => excluirDia(dia.id)
+                () => excluirDia(registro.id)
             );
-        } else {
-            acoes.textContent = "Concluído";
+
+            coluna.appendChild(areaAcao);
         }
 
-        linha.appendChild(acoes);
-        elementosFrequencia.listaDias.appendChild(linha);
-    });
+        elementosFrequencia.listaDias.appendChild(coluna);
+    }
 }
 
 function editarDia(dia) {
-    diaEmEdicao = dia.id;
-    elementosFrequencia.dataDia.value = dia.data;
-    elementosFrequencia.quantidadeAulas.value = dia.quantidadeAulas;
-    elementosFrequencia.salvarDia.textContent = "Atualizar dia";
-    elementosFrequencia.cancelarDia.hidden = false;
+    const indice = Math.round(
+        (new Date(`${dia.data}T12:00:00`) -
+            new Date(`${fechamentoSelecionado.dataInicioSemana}T12:00:00`)) /
+        86400000
+    );
+
+    selecionarDiaSemana(dia.data, indice);
 }
 
 function cancelarEdicaoDia() {
     diaEmEdicao = null;
+    dataDiaSelecionada = null;
+
     elementosFrequencia.formDia.reset();
-    elementosFrequencia.salvarDia.textContent = "Salvar dia";
+    elementosFrequencia.dataDia.textContent = "";
+
+    elementosFrequencia.formDia.hidden = true;
+    elementosFrequencia.salvarDia.textContent = "Salvar aulas";
     elementosFrequencia.cancelarDia.hidden = true;
+
+    if (fechamentoSelecionado) {
+        renderizarDias();
+    }
 }
 
 async function salvarDia(evento) {
     evento.preventDefault();
 
-    const data = elementosFrequencia.dataDia.value;
-    const quantidadeAulas = Number(elementosFrequencia.quantidadeAulas.value);
+    const data = dataDiaSelecionada;
+
+    const quantidadeAulas = Number(
+        elementosFrequencia.quantidadeAulas.value
+    );
+
+    if (!data) {
+        mensagemFrequencia(
+            "Selecione um dia da semana.",
+            "warning"
+        );
+        return;
+    }
 
     if (
         data < fechamentoSelecionado.dataInicioSemana ||
         data > fechamentoSelecionado.dataFimSemana
     ) {
-        mensagemFrequencia("A data deve pertencer à semana selecionada.", "warning");
+        mensagemFrequencia(
+            "O dia selecionado não pertence à semana do fechamento.",
+            "warning"
+        );
         return;
     }
 
-    if (!Number.isInteger(quantidadeAulas) || quantidadeAulas < 0) {
-        mensagemFrequencia("Informe uma quantidade válida de aulas.", "warning");
+    if (
+        !Number.isInteger(quantidadeAulas) ||
+        quantidadeAulas < 0
+    ) {
+        mensagemFrequencia(
+            "Informe uma quantidade válida de aulas.",
+            "warning"
+        );
         return;
     }
 
     await executarOperacao(async () => {
-        const id = fechamentoSelecionado.id;
-        const editando = diaEmEdicao !== null;
+        const fechamentoId = fechamentoSelecionado.id;
+
+        const registroExistente = (
+            fechamentoSelecionado.dias || []
+        ).find(dia => dia.data === data);
+
+        const editando = registroExistente !== undefined;
 
         const caminho = editando
-            ? `/fechamentos-semanais/${id}/dias/${diaEmEdicao}`
-            : `/fechamentos-semanais/${id}/dias`;
+            ? `/fechamentos-semanais/${fechamentoId}/dias/${registroExistente.id}`
+            : `/fechamentos-semanais/${fechamentoId}/dias`;
 
         await requisicaoAPI(caminho, {
             method: editando ? "PUT" : "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ data, quantidadeAulas })
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                data,
+                quantidadeAulas
+            })
         });
 
-        await selecionarFechamento(id);
+        dataDiaSelecionada = null;
+        diaEmEdicao = null;
+
+        await selecionarFechamento(fechamentoId);
     }, "Registro de aulas salvo com sucesso.");
 }
 
@@ -431,7 +584,9 @@ async function excluirDia(id) {
 
         await requisicaoAPI(
             `/fechamentos-semanais/${fechamentoId}/dias/${id}`,
-            { method: "DELETE" }
+            {
+                method: "DELETE"
+            }
         );
 
         await selecionarFechamento(fechamentoId);
@@ -454,8 +609,14 @@ function renderizarFrequencias() {
 
     if (!frequenciasSelecionadas.length) {
         const linha = document.createElement("tr");
-        const celula = adicionarCelula(linha, "Nenhuma frequência registrada.");
+
+        const celula = adicionarCelula(
+            linha,
+            "Nenhuma frequência registrada."
+        );
+
         celula.colSpan = 4;
+
         elementosFrequencia.listaFrequencias.appendChild(linha);
         return;
     }
@@ -494,18 +655,28 @@ function renderizarFrequencias() {
 
 function editarFrequencia(frequencia) {
     frequenciaEmEdicao = frequencia.id;
-    elementosFrequencia.matricula.value = String(frequencia.matriculaId);
+
+    elementosFrequencia.matricula.value =
+        String(frequencia.matriculaId);
+
     elementosFrequencia.matricula.disabled = true;
-    elementosFrequencia.faltas.value = frequencia.faltas;
-    elementosFrequencia.faltasJustificadas.value = frequencia.faltasJustificadas;
+
+    elementosFrequencia.faltas.value =
+        frequencia.faltas;
+
+    elementosFrequencia.faltasJustificadas.value =
+        frequencia.faltasJustificadas;
+
     elementosFrequencia.salvarFrequencia.textContent = "Atualizar";
     elementosFrequencia.cancelarFrequencia.hidden = false;
 }
 
 function cancelarEdicaoFrequencia() {
     frequenciaEmEdicao = null;
+
     elementosFrequencia.formFrequencia.reset();
     elementosFrequencia.matricula.disabled = false;
+
     elementosFrequencia.salvarFrequencia.textContent = "Salvar";
     elementosFrequencia.cancelarFrequencia.hidden = true;
 }
@@ -513,9 +684,17 @@ function cancelarEdicaoFrequencia() {
 async function salvarFrequencia(evento) {
     evento.preventDefault();
 
-    const matriculaId = Number(elementosFrequencia.matricula.value);
-    const faltas = Number(elementosFrequencia.faltas.value);
-    const faltasJustificadas = Number(elementosFrequencia.faltasJustificadas.value);
+    const matriculaId = Number(
+        elementosFrequencia.matricula.value
+    );
+
+    const faltas = Number(
+        elementosFrequencia.faltas.value
+    );
+
+    const faltasJustificadas = Number(
+        elementosFrequencia.faltasJustificadas.value
+    );
 
     if (
         !matriculaId ||
@@ -524,7 +703,10 @@ async function salvarFrequencia(evento) {
         faltas < 0 ||
         faltasJustificadas < 0
     ) {
-        mensagemFrequencia("Informe uma matrícula e quantidades válidas.", "warning");
+        mensagemFrequencia(
+            "Informe uma matrícula e quantidades válidas.",
+            "warning"
+        );
         return;
     }
 
@@ -533,7 +715,10 @@ async function salvarFrequencia(evento) {
     );
 
     if (!matricula) {
-        mensagemFrequencia("A matrícula não pertence à semana selecionada.", "warning");
+        mensagemFrequencia(
+            "A matrícula não pertence à semana selecionada.",
+            "warning"
+        );
         return;
     }
 
@@ -542,7 +727,10 @@ async function salvarFrequencia(evento) {
             dia.data >= matricula.dataInicio &&
             (!matricula.dataFim || dia.data <= matricula.dataFim)
         )
-        .reduce((total, dia) => total + Number(dia.quantidadeAulas), 0);
+        .reduce(
+            (total, dia) => total + Number(dia.quantidadeAulas),
+            0
+        );
 
     if (faltas + faltasJustificadas > aulasDisponiveis) {
         mensagemFrequencia(
@@ -561,12 +749,21 @@ async function salvarFrequencia(evento) {
             : `/fechamentos-semanais/${fechamentoId}/frequencias`;
 
         const dados = editando
-            ? { faltas, faltasJustificadas }
-            : { matriculaId, faltas, faltasJustificadas };
+            ? {
+                faltas,
+                faltasJustificadas
+            }
+            : {
+                matriculaId,
+                faltas,
+                faltasJustificadas
+            };
 
         await requisicaoAPI(caminho, {
             method: editando ? "PUT" : "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json"
+            },
             body: JSON.stringify(dados)
         });
 
@@ -584,7 +781,9 @@ async function excluirFrequencia(id) {
 
         await requisicaoAPI(
             `/fechamentos-semanais/${fechamentoId}/frequencias/${id}`,
-            { method: "DELETE" }
+            {
+                method: "DELETE"
+            }
         );
 
         await selecionarFechamento(fechamentoId);
@@ -592,7 +791,10 @@ async function excluirFrequencia(id) {
 }
 
 async function finalizarFechamento() {
-    if (!fechamentoSelecionado || fechamentoSelecionado.status !== "RASCUNHO") {
+    if (
+        !fechamentoSelecionado ||
+        fechamentoSelecionado.status !== "RASCUNHO"
+    ) {
         return;
     }
 
@@ -612,16 +814,21 @@ async function finalizarFechamento() {
         return;
     }
 
-    if (!confirm("Deseja finalizar este fechamento? Depois disso, não será possível editar os registros.")) {
+    if (!confirm(
+        "Deseja finalizar este fechamento? Depois disso, não será possível editar os registros."
+    )) {
         return;
     }
 
     await executarOperacao(async () => {
         const id = fechamentoSelecionado.id;
 
-        await requisicaoAPI(`/fechamentos-semanais/${id}/fechar`, {
-            method: "PUT"
-        });
+        await requisicaoAPI(
+            `/fechamentos-semanais/${id}/fechar`,
+            {
+                method: "PUT"
+            }
+        );
 
         await carregarFechamentos();
         await selecionarFechamento(id);
@@ -629,13 +836,35 @@ async function finalizarFechamento() {
 }
 
 async function iniciarFrequencias() {
-    elementosFrequencia.formFechamento.addEventListener("submit", criarFechamento);
-    elementosFrequencia.formDia.addEventListener("submit", salvarDia);
-    elementosFrequencia.formFrequencia.addEventListener("submit", salvarFrequencia);
+    elementosFrequencia.formFechamento.addEventListener(
+        "submit",
+        criarFechamento
+    );
 
-    elementosFrequencia.cancelarDia.addEventListener("click", cancelarEdicaoDia);
-    elementosFrequencia.cancelarFrequencia.addEventListener("click", cancelarEdicaoFrequencia);
-    elementosFrequencia.fechar.addEventListener("click", finalizarFechamento);
+    elementosFrequencia.formDia.addEventListener(
+        "submit",
+        salvarDia
+    );
+
+    elementosFrequencia.formFrequencia.addEventListener(
+        "submit",
+        salvarFrequencia
+    );
+
+    elementosFrequencia.cancelarDia.addEventListener(
+        "click",
+        cancelarEdicaoDia
+    );
+
+    elementosFrequencia.cancelarFrequencia.addEventListener(
+        "click",
+        cancelarEdicaoFrequencia
+    );
+
+    elementosFrequencia.fechar.addEventListener(
+        "click",
+        finalizarFechamento
+    );
 
     elementosFrequencia.atualizar.addEventListener("click", () =>
         executarOperacao(carregarFechamentos)
@@ -651,9 +880,11 @@ async function iniciarFrequencias() {
 
     await executarOperacao(async () => {
         await window.eduAlertaPaginaPronta;
+
         await carregarDadosFrequencia();
         await carregarFechamentos();
     });
 }
 
 iniciarFrequencias();
+
